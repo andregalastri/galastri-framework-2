@@ -503,25 +503,6 @@
 
 
 /**
- * 🟢 RESUMO DO FLUXO
- * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- * - `Authentication::register()`: cria a tag na sessão e envia o cookie.
- * 
- * - `Authentication::validate()`: confere sessão, prazo, cookie e (se pedido) o
- *   IP.
- * 
- * - `Authentication::getField()` / `setField()`: lê e atualiza dados extras da
- *   sessão.
- * 
- * - `Authentication::setExpiration()`: redefine a validade a partir de
- *   agora.
- * 
- * - `Authentication::remove()` / `removeAll()`: encerra uma tag específica ou
- *   todas as autenticações da sessão atual.
- */
-
-
-/**
  * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  * ◀️ VOLTAR AO TÓPICO ANTERIOR:
  * 🔗 LINK: /galastri/modules/Authentication.php

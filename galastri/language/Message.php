@@ -195,6 +195,8 @@ final class Message
     private const DATABASE_RESULT_DOESNT_EXIST = 'Erro de banco de dados: O nome "{{}}" para o resultado da consulta não existe.';
 
     private const DATABASE_TRANSACTION_ALREADY_ACTIVE = 'Erro de banco de dados: Já existe uma transação ativa nesta conexão.';
+    
+    private const DATABASE_ON_ERROR_WITHOUT_QUERY = 'Erro de banco de dados: Registre uma consulta com query() antes de definir um tratamento com onError().';
 
     /**
      * Browser Cache

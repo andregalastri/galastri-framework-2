@@ -707,12 +707,8 @@ abstract class Controller
 
 /**
  * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- * 📖 ACESSE O TUTORIAL DE USO DA CLASSE:
+ * 📖 TUTORIAL DE USO DA CLASSE:
  * 🔗 LINK: /docs/tutoriais/classe-controller.md
- * 
- * Acesse o tutorial apenas se você não estiver seguindo a documentação do fluxo
- * de dados do framework.
- * 
  * 
  * ◀️ VOLTAR AO TÓPICO ANTERIOR:
  * 🔗 LINK: /galastri/core/Galastri.php

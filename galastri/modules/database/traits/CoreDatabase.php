@@ -423,17 +423,18 @@ trait CoreDatabase
      * 🟢 FILA DE TRATAMENTOS DE ERRO
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      * Esta propriedade armazena os tratamentos de erro personalizados
-     * registrados pelo método `onError()`.
+     * registrados pelo método `onError()`, agrupados pelo índice da consulta
+     * correspondente em `$queryChain`.
      *
-     * Cada chamada a `onError()` adiciona aqui uma função anônima com a
-     * mensagem e o código de erro esperados. Quando ocorre uma falha do PDO ao
-     * conectar ou executar consultas, a classe percorre essa fila para aplicar
-     * a mensagem personalizada correspondente ao erro. A fila é limpa ao
-     * finalizar o `submit()`, ao cancelar ou ao desconectar.
+     * Cada chamada a `onError()` adiciona na lista da última consulta um array
+     * com a mensagem, o código da exceção, o critério opcional de
+     * correspondência e os dados auxiliares do erro. Quando uma consulta falha
+     * com `PDOException`, percorremos apenas os tratamentos ligados a ela. Toda
+     * a lista é limpa ao finalizar o `submit()`, ao cancelar ou ao desconectar.
      *
      *
      * _________________________________
-     * @var array<\Closure>
+     * @var array<int,array<int,array<string,mixed>>>
      */
     
     private array $errorChain = [];
@@ -443,7 +444,7 @@ trait CoreDatabase
     /**
      * 🟢 DADOS ADICIONAIS DA EXCEÇÃO
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-     * Esta propriedade guarda os dados extras informados no terceiro parâmetro
+     * Esta propriedade guarda os dados extras informados no quarto parâmetro
      * de `onError()` para serem repassados à `Exception` quando a falha
      * acontece.
      *
@@ -997,13 +998,25 @@ trait CoreDatabase
         
         
         /**
+         * Definimos a posição desta consulta na fila e já inicializamos uma
+         * lista vazia para ela em `$this->errorChain[$queryIndex]`. Assim, os
+         * tratamentos registrados logo depois por `onError()` ficam ligados
+         * exatamente a esta consulta e não interferem nas outras consultas da
+         * mesma fila.
+         */
+        
+        $queryIndex = count($this->queryChain);
+        $this->errorChain[$queryIndex] = [];
+        
+        
+        /**
          * A consulta não é executada na hora em que este método é chamado.
          * Armazenamos a execução em uma função anônima, colocando-a em uma
          * fila, formada pelo array `$queryChain`, permitindo executá-la somente
          * quando `submit()` for chamado.
          */
         
-        $this->queryChain[] = function () use ($queryString, $label) {
+        $this->queryChain[$queryIndex] = function () use ($queryString, $label, $queryIndex) {
             
         
         
@@ -1319,15 +1332,18 @@ trait CoreDatabase
                 
                 /**
                  * Se ocorrer alguma falha do `PDO` ao preparar, vincular ou
-                 * executar a consulta, repassamos os dados da exceção para
-                 * filterPdoExceptionMessage() para tratar a exceção, comparando
-                 * o erro com os tratamentos cadastrados por `onError()`, se
-                 * houver. Caso algum corresponda, preparamos a mensagem
-                 * personalizada; caso contrário, preparamos a mensagem original
-                 * do `PDO`.
+                 * executar a consulta, repassamos a exceção e a lista de
+                 * tratamentos desta consulta em
+                 * `$this->errorChain[$queryIndex]` para
+                 * `filterPdoExceptionMessage()`. Caso algum tratamento
+                 * corresponda, preparamos a mensagem personalizada; caso
+                 * contrário, preparamos a mensagem original do `PDO`.
                  */
                 
-                $this->filterPdoExceptionMessage($e);
+                $this->filterPdoExceptionMessage(
+                    $e,
+                    $this->errorChain[$queryIndex]
+                );
                 
                 
                 
@@ -1569,91 +1585,115 @@ trait CoreDatabase
     
     
     /**
-     * 🟢 TRATAMENTO PERSONALIZADO DE ERROS DO BANCO
+     * 🟢 TRATAMENTO PERSONALIZADO DE ERROS DA CONSULTA
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-     * Este método registra, na fila `$errorChain`, uma mensagem personalizada
-     * para quando ocorrer um erro específico do banco de dados.
+     * Este método registra, em `$errorChain`, um tratamento de erro
+     * personalizado vinculado à última consulta adicionada por `query()`.
      *
-     * Por padrão, falhas do `PDO` trazem mensagens técnicas internas e ficam
-     * ocultas do usuário quando a configuração de rota `displayErrors` está
-     * `false`. Com `onError()`, podemos interceptar um erro específico, seja
-     * pelo código SQLSTATE, pelo código numérico do driver ou por um trecho da
-     * mensagem ou constraint, e substituí-lo por uma mensagem amigável para a
-     * aplicação, liberando também a exibição dela no `ErrorHandler`.
+     * Por padrão, falhas do `PDO` ficam ocultas do usuário quando a
+     * configuração de rota `displayErrors` está `false` por trazerem mensagens
+     * técnicas internas. Com `onError()`, substituímos a falha por uma mensagem
+     * e um código próprios da aplicação, liberando a exibição dela no
+     * `ErrorHandler`.
      *
-     * Você pode encadear quantos `onError()` precisar antes de chamar
-     * `connect()` ou `submit()`. Se algum tratamento corresponder à falha,
-     * `filterPdoExceptionMessage()` aplica o primeiro que bater com `$code`.
+     * Podemos encadear quantos `onError()` precisarmos logo após cada
+     * `query()`. Quando informamos `$matchesWith`, o tratamento só é aplicado
+     * se o erro do `PDO` ao SQLSTATE da resposta, ao código numérico do driver
+     * ou a um trecho da mensagem ou constraint. Quando deixamos `$matchesWith`
+     * como `null`, o tratamento é aplicado para qualquer falha daquela
+     * consulta. Tratamentos específicos sempre têm prioridade sobre o genérico.
      *
      * ✔️ EXEMPLO
      * ┌───────────────────────────────────────────────────────────────────────┐
-     * │ $db->onError('E-mail já cadastrado.', 1062)                           │
-     * │    ->onError(['O campo {{}} já existe.', 'CPF'], 'cpf_unique')        │
-     * │    ->bind([':email' => $email, ':cpf' => $cpf])                       │
+     * │ $db->bind([':email' => $email, ':cpf' => $cpf])                       │
      * │    ->query('INSERT INTO users (email, cpf) VALUES (:email, :cpf)')    │
+     * │    ->onError('E-mail já cadastrado.', 'EMAIL_DUP', 'email_unique')    │
+     * │    ->onError(['O campo {{}} já existe.', 'CPF'], 'CPF_DUP', 1062)     │
+     * │    ->onError('Não foi possível salvar o cadastro.', 'CADASTRO_ERRO')  │
      * │    ->submit();                                                        │
      * └───────────────────────────────────────────────────────────────────────┘
      *
      *
      * _________________________________
      * @param array|string $message  
-     *    Texto da mensagem ou `array` onde o primeiro item é a mensagem (com
-     *    placeholders `{{}}`) e os demais são os valores que os preenchem.
+     *    Texto da mensagem ou `array` onde o primeiro item é a mensagem com
+     *    placeholders `{{}}` e os demais são os valores que os preenchem.
      * 
      * @param int|string $code  
-     *    Código SQLSTATE, código do driver ou trecho da mensagem/constraint do
-     *    erro que deve acionar este tratamento.
+     *    Código de erro definido pela aplicação para a `Exception` lançada.
+     * 
+     * @param int|string|null $matchesWith  
+     *    Critério opcional para restringir o tratamento a um erro específico do
+     *    `PDO`, como SQLSTATE, código numérico do driver ou trecho da mensagem
+     *    ou constraint. Quando `null`, funciona como fallback genérico da
+     *    consulta.
      * 
      * @param array $additionalData  
      *    Dados extras opcionais repassados para a `Exception` lançada.
      * _________________________________
-     * @return self
-     *    Retorna a própria instância para encadeamento de chamadas.
+     * @return self  
+     *    Retorna a própria instância para encadeamento de chamadas. Lança uma
+     *    exceção antes de retornar caso nenhuma consulta tenha sido registrada
+     *    com `query()` antes desta chamada.
      */
     
     public function onError(
         array|string $message,
         int|string $code,
+        int|string|null $matchesWith = null,
         array $additionalData = []): self
     {
         
         /**
-         * O tratamento não é aplicado na hora em que este método é chamado.
-         * Armazenamos a execução em uma função anônima, colocando-a em uma
-         * fila, formada pelo array `$errorChain` para que
-         * `filterPdoExceptionMessage()` a execute somente se ocorrer uma
-         * `PDOException`.
+         * Localizamos o índice da última consulta registrada em `$queryChain`.
+         * Como cada `onError()` pertence a uma consulta específica, lançamos
+         * uma exceção caso a fila de consultas ainda esteja vazia.
          */
         
-        $this->errorChain[] = function () use ($message, $code, $additionalData)
-        {
-            
-        
-        
-            /**
-             * Se `$message` veio como uma `string` simples, envolvemos em um
-             * `array` de um elemento para padronizar a extração logo abaixo,
-             * tratando os dois formatos com o mesmo código.
-             */
-            
-            if (Tools::typeOf($message) !== 'array') {
-               $message = [$message];
-            }
+        $queryIndex = array_key_last($this->queryChain);
 
-            
-            
-            /**
-             * Preenche as propriedades de erro da instância com os dados deste
-             * tratamento: `array_shift()` retira o primeiro item de `$message`
-             * (o texto principal) para montar `$failMessage`, enquanto os itens
-             * restantes (se houver) seguem para `$messageFlagValues` para
-             * preencher placeholders `{{}}` em `throwError()`.
-             */
-            
-            $this->additionalData = $additionalData;
-            $this->failMessage = [array_shift($message), $code];
-            $this->messageFlagValues = $message ?? [];
-        };
+        if ($queryIndex === null) {
+            throw new Exception(
+                Message::get('DATABASE_ON_ERROR_WITHOUT_QUERY')
+            );
+        }
+        
+        /**
+         * Se `$message` veio como uma `string` simples, envolvemos em um
+         * `array` de um elemento para padronizar a extração logo abaixo,
+         * tratando os dois formatos com o mesmo código.
+         */
+        
+        if (Tools::typeOf($message) !== 'array') {
+            $message = [$message];
+        }
+
+        
+        
+        /**
+         * Retiramos o primeiro item de `$message` com `array_shift()` para
+         * separar o texto principal dos eventuais valores de placeholders
+         * `{{}}`.
+         */
+        
+        $messageText = array_shift($message);
+        $messageFlagValues = $message;
+
+        
+        
+        /**
+         * Armazenamos o tratamento na lista de consulta correspondente em
+         * `$this->errorChain[$queryIndex]`, que será usado se a `query()`
+         * falhar.
+         */
+        
+        $this->errorChain[$queryIndex][] = [
+            'message'           => $messageText,
+            'code'              => $code,
+            'matchesWith'       => $matchesWith,
+            'additionalData'    => $additionalData,
+            'messageFlagValues' => $messageFlagValues,
+        ];
 
         return $this;
     }
@@ -2109,9 +2149,8 @@ trait CoreDatabase
             
             /**
              * Se o `PDO` falhar ao conectar ou ao aplicar os atributos,
-             * repassamos o erro para `filterPdoExceptionMessage()` verificar se
-             * há algum `onError()` correspondente que exiba uma mensagem de
-             * erro programada pela aplicação. Em seguida, disparamos a
+             * repassamos a exceção para `filterPdoExceptionMessage()` preparar
+             * a mensagem e o código da falha. Em seguida, disparamos a
              * `Exception` do framework com `throwError()`.
              */
             
@@ -2533,7 +2572,9 @@ trait CoreDatabase
      * @return void
      */
     
-    private function filterPdoExceptionMessage(\PDOException $e): void
+    private function filterPdoExceptionMessage(
+        \PDOException $e,
+        array $errorHandlerList = []): void
     {
         
         /**
@@ -2590,7 +2631,7 @@ trait CoreDatabase
          * própria `PDOException` e encerramos o método.
          */
         
-        if (empty($this->errorChain)) {
+        if (empty($errorHandlerList)) {
             
             /**
              * Limpamos tabulações e quebras de linha para manter a mensagem
@@ -2635,77 +2676,167 @@ trait CoreDatabase
         
         
         /**
-         * Porém, quando há tratamentos em `$this->errorChain`, precisamos
-         * percorrer a fila na ordem em que foram registrados por `onError()`
-         * até encontrar o tratamento que corresponde à falha.
+         * Quando há tratamentos em `$errorHandlerList`, percorremos a lista na
+         * ordem de registro procurando primeiro um tratamento específico que
+         * corresponda à falha. Ao mesmo tempo, reservamos o primeiro tratamento
+         * genérico em `$fallbackHandler` para usá-lo apenas se nenhum
+         * específico vencer.
          */
         
-        foreach ($this->errorChain as $key => $function) {
+        $fallbackHandler = null;
+        $selectedHandler = null;
+
+        foreach ($errorHandlerList as $errorHandler) {
             
         
         
             /**
-             * Cada item de `$this->errorChain` é uma função anônima criada por
-             * `onError()`. Ao executá-la com `$function()`, ela preenche
-             * `$this->failMessage`, `$this->additionalData` e
-             * `$this->messageFlagValues` com a mensagem, o código esperado e os
-             * dados extras cadastrados naquele tratamento.
-             *
-             * Logo em seguida, removemos esse item da fila com `unset()` porque
-             * este método também é chamado por `connect()`, que não passa pelo
-             * `finally` de `submit()`. Assim, se a aplicação capturar uma falha
-             * de conexão e continuar usando esta instância, os tratamentos já
-             * avaliados não ficam sobrando na fila para consultas futuras.
+             * Se `$matchesWith` for `null`, trata-se de um tratamento genérico.
+             * Guardamos apenas o primeiro encontrado em `$fallbackHandler` e
+             * seguimos para o próximo item, garantindo que tratamentos
+             * específicos cadastrados depois ainda tenham prioridade.
              */
             
-            $function();
-            unset($this->errorChain[$key]);
+            $matchesWith = $errorHandler['matchesWith'];
 
-            
-            
-            /**
-             * Por fim, deixamos `$message` inicializada vazia para eventual uso
-             * no fallback abaixo e extraímos o código esperado de
-             * `$this->failMessage[1]` para `$code`, pois é esse valor que vamos
-             * comparar com a falha do `PDO` no `if` a seguir.
-             */
-            
-            $message = '';
-            $code = $this->failMessage[1];
+            if ($matchesWith === null) {
+                if ($fallbackHandler === null) {
+                    $fallbackHandler = $errorHandler;
+                }
 
-            
-            
-            /**
-             * Comparamos `$code` com o SQLSTATE, com o código numérico do
-             * driver ou como trecho presente na descrição em
-             * `$constraintErrorCode`, exigindo que `$code` não seja vazio antes
-             * de usar `strpos()`.
-             *
-             * Assim que um tratamento corresponde, liberamos
-             * `$allowMessageDisplay = true` para o `ErrorHandler` poder exibir
-             * a mensagem personalizada mesmo em produção e encerramos aqui,
-             * mantendo esse primeiro tratamento compatível como vencedor.
-             */
-            
-            if (
-                $sqlstateErrorCode == $code ||
-                $driverErrorCode == $code ||
-                (
-                    $code
-                    && is_string($constraintErrorCode)
-                    && strpos($constraintErrorCode, (string)$code) !== false
-                )
-            ) {
-                $this->allowMessageDisplay = true;
-                return;
+                continue;
             }
 
-            $message = preg_replace('/[\t\n]+/u', ' ', trim($e->getMessage()));
-            $message = str_replace('{{', '\\{{', $message);
-            $this->failMessage = [$message, $e->getCode()];
-            $this->additionalData = [];
-            $this->messageFlagValues = [];
+            
+            
+            /**
+             * Convertemos `$matchesWith` para `string` porque `onError()` pode
+             * receber tanto um inteiro, como `1062`, quanto uma string, como
+             * `'23000'` ou `'email_unique'`. Padronizando como texto, fazemos
+             * comparações estritas com `===` sem depender de conversão
+             * automática do PHP.
+             */
+            
+            $matchesWith = (string)$matchesWith;
+
+            /**
+             * Em seguida fazemos múltiplos testes armazenando seus resultados
+             * em variáveis.
+             * 
+             * 
+             * Primeio conferimos se `$matchesWith` corresponde exatamente ao
+             * código SQLSTATE da exceção, como `'23000'`.
+             */
+            
+            $matchesSqlstate = (string)$sqlstateErrorCode === $matchesWith;
+
+            
+            
+            /**
+             * Depois conferimos se o driver retornou um código numérico próprio
+             * e se ele bate exatamente com `$matchesWith`, como `'1062'` no
+             * MySQL ou `'19'` no SQLite. Checamos `$driverErrorCode !== null`
+             * primeiro porque `(string)null` vira `''`, o que poderia bater por
+             * engano caso `$matchesWith` fosse uma string vazia.
+             */
+            
+            $matchesDriverCode = $driverErrorCode !== null
+                && (string)$driverErrorCode === $matchesWith;
+
+                
+                
+            /**
+             * Verificamos se `$matchesWith` aparece como trecho na descrição em
+             * `$constraintErrorCode`, permitindo casar pelo nome de uma
+             * constraint ou coluna violada. Exigimos `$matchesWith !== ''` e
+             * is_string() antes do `strpos()` porque buscar uma string vazia
+             * sempre retorna `0` no PHP, o que faria qualquer erro dar positivo
+             * por engano.
+             */
+            
+            $matchesDescription = $matchesWith !== ''
+                && is_string($constraintErrorCode)
+                && strpos($constraintErrorCode, $matchesWith) !== false;
+
+            
+            
+            /**
+             * Assim que um tratamento específico corresponde a qualquer uma das
+             * três verificações, selecionamos esse tratamento e encerramos o
+             * laço, mantendo o primeiro compatível como vencedor.
+             */
+            
+            if ($matchesSqlstate || $matchesDriverCode || $matchesDescription) {
+                $selectedHandler = $errorHandler;
+                break;
+            }
+
         }
+
+        
+        
+        /**
+         * Se nenhum tratamento específico correspondeu durante o laço, usamos
+         * o fallback genérico encontrado, caso algum tenha sido registrado.
+         */
+        
+        if ($selectedHandler === null) {
+            $selectedHandler = $fallbackHandler;
+        }
+
+        
+        
+        /**
+         * Havendo um tratamento selecionado, seja específico ou genérico,
+         * preenchemos os dados da falha com a mensagem, o código da aplicação e
+         * os dados extras dele.
+         */
+        
+        if ($selectedHandler !== null) {
+            $this->failMessage = [
+                $selectedHandler['message'],
+                $selectedHandler['code'],
+            ];
+
+            $this->additionalData = $selectedHandler['additionalData'];
+            $this->messageFlagValues = $selectedHandler['messageFlagValues'];
+            
+            
+            
+            /**
+             * Liberamos `$allowMessageDisplay = true` para o `ErrorHandler`
+             * poder exibir a mensagem de erro mesmo com a configuração
+             * `displayErrors` em `false` e encerramos o método.
+             */
+            
+            $this->allowMessageDisplay = true;
+
+            return;
+        }
+
+        
+        
+        /**
+         * Se nenhum tratamento específico bateu e também não houve fallback
+         * genérico, preparamos os dados originais da `PDOException`, limpando
+         * quebras de linha, escapando `{{` e armazenando a mensagem e o código
+         * do `PDO` diretamente.
+         * 
+         * Tais dados só serão exibidos ao usuário se `displayErrors` for
+         * `true`, mas mesmo quando não forem exibidos, serão salvos na pasta
+         * `/logs` caso o registro de logs esteja habilitado.
+         */
+        
+        $message = preg_replace('/[\t\n]+/u', ' ', trim($e->getMessage()));
+        $message = str_replace('{{', '\\{{', $message);
+
+        $this->failMessage = [
+            $message,
+            $e->getCode()
+        ];
+        
+        $this->additionalData = [];
+        $this->messageFlagValues = [];
     }
 }
 

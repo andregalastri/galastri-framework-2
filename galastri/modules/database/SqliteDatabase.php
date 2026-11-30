@@ -267,8 +267,8 @@ class SqliteDatabase
          * executá-la agora, porque é `establishConnection()`, da trait
          * `CoreDatabase`, quem faz as validações iniciais e executa essa
          * abertura dentro do seu `try/catch`. Assim, qualquer falha do `PDO` ao
-         * abrir o banco é capturada lá para aplicar os tratamentos de
-         * `onError()`, se houver, sem precisarmos repetir essa estrutura aqui.
+         * abrir o banco é capturada e convertida na `Exception` do framework
+         * lá mesmo, sem precisarmos repetir essa estrutura aqui.
          *
          * Usamos a constante `DRIVER` como prefixo do DSN, que completamos com
          * a localização do banco para indicar ao PDO qual banco abrir, como

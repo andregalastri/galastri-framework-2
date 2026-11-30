@@ -334,8 +334,8 @@ class MysqlDatabase
          * executá-la agora, porque é `establishConnection()`, da trait
          * `CoreDatabase`, quem faz as validações iniciais e executa essa
          * abertura dentro do seu `try/catch`. Assim, qualquer falha do `PDO` ao
-         * abrir a conexão é capturada lá para aplicar os tratamentos de
-         * `onError()`, se houver, sem precisarmos repetir essa estrutura aqui.
+         * abrir a conexão é capturada e convertida na `Exception` do framework
+         * lá mesmo, sem precisarmos repetir essa estrutura aqui.
          *
          * Passamos ao construtor do `PDO` o DSN montado acima, as credenciais
          * em `$this->username` e `$this->password` e as opções extras em

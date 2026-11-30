@@ -1364,7 +1364,7 @@ final class Authentication
 
 /**
  * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- * 📖 ACESSE O TUTORIAL DE USO DA CLASSE:
+ * 📖 TUTORIAL DE USO DA CLASSE:
  * 🔗 LINK: /docs/tutoriais/classe-authentication.md
  * 
  * ◀️ VOLTAR AO TÓPICO ANTERIOR:
